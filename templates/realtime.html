@@ -505,8 +505,10 @@
                     }
                 } catch (error) {
                     console.error('Analysis error:', error);
-                    // Show demo results for now
-                    showDemoResults();
+                    document.getElementById('realPercentage').textContent = 'Unavailable';
+                    document.getElementById('fakePercentage').textContent = 'Unavailable';
+                    document.getElementById('editedPercentage').textContent = 'Unavailable';
+                    document.getElementById('overallConfidence').textContent = 'Unavailable';
                 } finally {
                     isAnalyzing = false;
                     captureBtn.disabled = false;
@@ -516,11 +518,13 @@
         }
         
         function updateResults(result) {
-            // Update percentages
-            const realPct = result.real_percentage || Math.random() * 100;
-            const fakePct = result.fake_percentage || Math.random() * 100;
-            const editedPct = result.edited_percentage || Math.random() * 100;
-            const confidence = result.confidence || Math.random() * 100;
+            const realPct = Number(result.real_percentage);
+            const fakePct = Number(result.fake_percentage);
+            const editedPct = Number(result.edited_percentage);
+            const confidence = Number(result.confidence);
+            if (![realPct, fakePct, editedPct, confidence].every(Number.isFinite)) {
+                throw new Error('The server did not return valid model probabilities.');
+            }
             
             document.getElementById('realPercentage').textContent = realPct.toFixed(1) + '%';
             document.getElementById('fakePercentage').textContent = fakePct.toFixed(1) + '%';
@@ -535,21 +539,6 @@
             // Update last analysis time
             document.getElementById('lastAnalysis').textContent = 
                 'Last analyzed: ' + new Date().toLocaleTimeString();
-        }
-        
-        function showDemoResults() {
-            // Generate demo results
-            const realPct = Math.random() * 60 + 20;
-            const fakePct = Math.random() * 40 + 10;
-            const editedPct = 100 - realPct - fakePct;
-            const confidence = Math.random() * 30 + 70;
-            
-            updateResults({
-                real_percentage: realPct,
-                fake_percentage: fakePct,
-                edited_percentage: editedPct,
-                confidence: confidence
-            });
         }
         
         let continuousAnalysisInterval;

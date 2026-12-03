@@ -117,7 +117,7 @@ All dependencies are already specified in your `requirements.txt` file.
 3. **MODEL_PATH**
    - Purpose: Path to TensorFlow model file
    - Value: `models/deepfake_detector.h5`
-   - Note: If model file doesn't exist, app runs in demo mode
+  - Note: If a compatible model file is missing, image predictions are unavailable
 
 ---
 
@@ -142,8 +142,8 @@ All dependencies are already specified in your `requirements.txt` file.
 **Error:** `Model file not found`
 
 **Solution:**
-- This is expected! The app runs in **demo mode** without the model
-- Demo mode uses simulated predictions
+- This is expected unless a compatible model is installed; prediction requests are disabled rather than simulated
+- No model is bundled; predictions are disabled until a suitable validated model is deployed
 - To use real model: Upload model file to external storage (AWS S3, Google Cloud Storage)
 
 ### **Issue 4: Deployment Takes Too Long**
@@ -172,7 +172,7 @@ All dependencies are already specified in your `requirements.txt` file.
 
 ✅ **Working Features:**
 - Image upload and analysis
-- Deepfake detection (demo mode)
+- Deepfake prediction (requires a separately installed model; unavailable on the default deployment)
 - Image editing detection
 - Statistics dashboard
 - All static pages (About, Contact, etc.)
@@ -257,7 +257,7 @@ Vercel will automatically:
 **⚠️ Warning (OK to ignore):**
 ```
 Warning: TensorFlow not available - running without model inference
-Warning: Running in demo mode
+Warning: No trained inference model is installed; image predictions are disabled
 ```
 
 **❌ Error (needs fixing):**

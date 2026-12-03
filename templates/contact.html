@@ -443,7 +443,10 @@
                     <div class="contact-form">
                         <h4 class="mb-4">Project Enquiry</h4>
                         
-                        <form name="form" id="contactForm" onsubmit="return false;">
+                        <form name="form" id="contactForm" action="https://formsubmit.co/adarshnayik2@gmail.com" method="POST">
+                            <input type="hidden" name="_subject" value="AI Deepfake Detector project enquiry">
+                            <input type="hidden" name="_captcha" value="true">
+                            <input type="hidden" name="_template" value="table">
                             <fieldset>
                                 <div class="form-field mb-3">
                                     <label for="contactName" class="form-label">Name</label>
@@ -514,33 +517,7 @@
             const contactForm = document.getElementById('contactForm');
             
             contactForm.addEventListener('submit', function(e) {
-                const submitBtn = contactForm.querySelector('button[type="submit"]');
-                const originalText = submitBtn.innerHTML;
-                const loader = document.getElementById('submit-loader');
-                
-                // Show loading state
-                submitBtn.style.display = 'none';
-                loader.style.display = 'block';
-                
-                // Let the form submit naturally to Formspree
-                setTimeout(() => {
-                    // Show success message
-                    loader.style.display = 'none';
-                    submitBtn.innerHTML = '<i class="fas fa-check me-2"></i>Message Sent!';
-                    submitBtn.style.display = 'block';
-                    submitBtn.disabled = true;
-                    submitBtn.classList.add('btn-success');
-                    submitBtn.classList.remove('btn-primary');
-                    
-                    // Reset after 3 seconds
-                    setTimeout(() => {
-                        contactForm.reset();
-                        submitBtn.innerHTML = originalText;
-                        submitBtn.disabled = false;
-                        submitBtn.classList.remove('btn-success');
-                        submitBtn.classList.add('btn-primary');
-                    }, 3000);
-                }, 1000);
+                if (!contactForm.checkValidity()) return;
             });
         });
     </script>

@@ -76,7 +76,8 @@ Once deployed, test these pages:
 
 ## ⚠️ Important Notes
 
-- **Training is simulated** on Vercel (demo mode) - this is intentional
+- **Training is offline-only**; the web endpoints do not run or simulate training
+- **Image prediction is unavailable by default** on Vercel because no validated model artifact is deployed
 - **Actual model training** would exceed Vercel's 60-second timeout
 - **All other features** work normally
 - **Large files** (models, datasets) are handled by Git LFS

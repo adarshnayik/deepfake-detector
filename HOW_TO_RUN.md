@@ -7,6 +7,16 @@
 python run.py
 ```
 
+If your terminal is in the parent workspace folder (the folder containing
+`project 1`), the workspace-level launcher also supports the same command:
+```powershell
+python run.py
+```
+Install the project's dependencies first if needed:
+```powershell
+python -m pip install -r "project 1\requirements.txt"
+```
+
 ### Option 2: Direct Run
 ```bash
 python api/index.py
@@ -84,9 +94,7 @@ pip install -r requirements.txt
 ```
 
 ### Issue: Model Not Found
-The app works in demo mode without trained models. If you want to use actual models:
-1. Train a model using the training page
-2. Or place a model file named `deepfake_detector_model.keras` in the root directory
+Image prediction is disabled when no trained model is available. The experimental PyTorch checkpoint is local-only, opt-in, and not production validated. Training runs offline with `training/train_deepfake.py`; the browser training page does not create a model.
 
 ### Issue: Camera Not Working (Real-time Page)
 - Ensure your browser has camera permissions
@@ -97,27 +105,34 @@ The app works in demo mode without trained models. If you want to use actual mod
 
 ### ✅ Currently Working:
 - Image upload and analysis
-- Demo predictions (simulated with realistic scores)
+- Model predictions only when a compatible checkpoint is installed and enabled
 - All page navigation
 - Contact form
 - Statistics dashboard
 - Training interface
 
 ### 🔄 Requires Training:
-- Actual ML model predictions (currently in demo mode)
+- Actual ML predictions are unavailable unless a compatible model is installed
 - Real-time camera detection with trained model
 - Gallery detection accuracy (requires trained model)
 
 ## 🎓 Training a Model
 
-1. Navigate to: http://localhost:5000/training
-2. Configure training parameters:
-   - Epochs: 10-50 (start with 10)
-   - Batch size: 32
-   - Learning rate: 0.0001
-3. Click "Start Training"
-4. Wait for training to complete
-5. Model will be saved automatically
+Training runs offline; the web training page does not start a training job. The
+gallery candidate uses only a small, selected set of gallery portraits and is
+experimental, not independently validated. To continue its original three
+epochs to eight, run this from the project folder in PowerShell:
+
+```powershell
+& "..\.venv\Scripts\python.exe" training\train_gallery_candidate.py `
+  --checkpoint training_runs\gallery_candidate_20261026_152737\gallery_candidate.pt `
+  --epochs 5 --epochs-completed 3
+```
+
+The script creates a new timestamped candidate under `training_runs`; it does
+not replace the active model. To run that candidate locally, set
+`DEEPFAKE_MODEL_PATH` to its `gallery_candidate.pt` path and
+`DEEPFAKE_ENABLE_EXPERIMENTAL_MODEL=1` before starting `python run.py`.
 
 ## 🔧 Environment Variables
 
@@ -130,10 +145,14 @@ MAX_CONTENT_LENGTH=10MB      # Max file size
 
 ## 💡 Tips
 
-1. **First Run**: The app works immediately in demo mode
+1. **First Run**: Static pages load; uploads require an installed trained model
 2. **Production**: For deployment, use Vercel or Railway (configs included)
 3. **Development**: Flask debug mode is disabled by default for security
 4. **Performance**: First prediction may be slow due to model loading
+
+### Experimental PyTorch checkpoint (opt-in)
+
+Install `training/requirements.txt` in the local environment. The app automatically selects the newest completed local run containing both `best_model.pt` and `final_metrics.json`; set `DEEPFAKE_MODEL_PATH` to override it. Training runs are not loaded until they finish, and a server restart is required to load a newly completed checkpoint. The experimental model reached 94.36% on its held-out dataset split but only 53.7% on the 41-image project gallery spot-check, so it has poor transfer to the project's own images and should not be used for production decisions. A high benchmark score does not guarantee correct predictions for photos from a particular camera. Checkpoints are not committed or deployed to Vercel.
 
 ## 📞 Support
 

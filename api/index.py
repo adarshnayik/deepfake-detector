@@ -1,16 +1,19 @@
 from flask import Flask, render_template, request, jsonify, send_from_directory
 import os
 import json
-import random
 import time
 from datetime import datetime
 import base64
 import io
+from pathlib import Path
 
 # Try to import dependencies with granular fallbacks
 HAS_TF = False
 HAS_CV2 = False
 HAS_PIL = False
+HAS_TORCH = False
+torch_model = None
+torch_preprocess = None
 
 # NumPy (required for array operations)
 try:
@@ -52,34 +55,160 @@ app.config['MAX_CONTENT_LENGTH'] = 10 * 1024 * 1024  # 10MB max file size
 # Ensure uploads directory exists
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 
-# Model performance metrics
+# Performance figures are read from an evaluation artifact, never hard-coded.
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def latest_completed_model_path():
+    """Find the newest checkpoint whose training run completed evaluation."""
+    training_root = PROJECT_ROOT / 'training_runs'
+    completed_runs = []
+    for run_dir in training_root.glob('deepfake_*'):
+        checkpoint_path = run_dir / 'best_model.pt'
+        final_metrics_path = run_dir / 'final_metrics.json'
+        if not checkpoint_path.is_file() or not final_metrics_path.is_file():
+            continue
+
+        try:
+            with final_metrics_path.open(encoding='utf-8') as metrics_file:
+                final_metrics = json.load(metrics_file)
+        except (OSError, ValueError) as exc:
+            print(f"Could not read training results at {final_metrics_path}: {exc}")
+            continue
+
+        if final_metrics.get('model_file') == checkpoint_path.name:
+            completed_runs.append((final_metrics_path.stat().st_mtime, checkpoint_path))
+
+    if completed_runs:
+        return str(max(completed_runs, key=lambda run: run[0])[1])
+    return str(training_root / 'deepfake_20261015_191421' / 'best_model.pt')
+
+
+model_path = os.environ.get('DEEPFAKE_MODEL_PATH') or latest_completed_model_path()
+default_report_path = Path(model_path).parent / 'final_metrics.json'
+if not default_report_path.is_file():
+    default_report_path = PROJECT_ROOT / 'training' / 'experiment_report.json'
+report_path = os.environ.get('DEEPFAKE_EVALUATION_REPORT', str(default_report_path))
+env_flag = os.environ.get('DEEPFAKE_ENABLE_EXPERIMENTAL_MODEL')
+if env_flag is None:
+    experimental_inference_enabled = os.path.isfile(model_path)
+else:
+    experimental_inference_enabled = env_flag == '1'
+
 model_metrics = {
-    'accuracy': 88.3,
-    'precision': 89.1,
-    'recall': 87.5,
-    'f1_score': 88.3,
-    'version': 'v2.1'
+    'accuracy': None,
+    'precision': None,
+    'recall': None,
+    'f1_score': None,
+    'version': 'Not loaded',
+    'model_status': 'unavailable',
+    'evaluation_scope': 'No trained model loaded',
+    'gallery_spot_check_accuracy': None,
+    'gallery_spot_check_count': None,
+    'experimental_inference_enabled': experimental_inference_enabled,
 }
 
-# Analysis history for dashboard
-analysis_history = []
-
-model_path = 'deepfake_detector_model.keras'
-model = None
-if HAS_TF and model_path and os.path.exists(model_path):
+if os.path.isfile(report_path):
     try:
-        model = load_model(model_path)
-        print(f"Model loaded successfully from {model_path}")
-    except Exception as e:
-        print(f"Could not load model: {e}")
-        print("Running without TensorFlow model - using simulated predictions")
-else:
-    print("TensorFlow model not loaded - using simulated predictions")
+        with open(report_path, encoding='utf-8') as report_file:
+            report = json.load(report_file)
+        measured = report.get('held_out_test', {})
+        gallery_check = report.get('project_gallery_spot_check', {})
+        model_metrics.update({
+            'accuracy': round(measured.get('accuracy', 0) * 100, 2),
+            'precision': round(measured.get('fake_precision', 0) * 100, 2),
+            'recall': round(measured.get('fake_recall', 0) * 100, 2),
+            'f1_score': round(measured.get('fake_f1', 0) * 100, 2),
+            'metric_scope': 'Fake class (label 0)',
+            'evaluation_scope': (
+                f"{measured['count']:,} held-out dataset test images; "
+                "camera/domain accuracy has not been validated"
+                if measured.get('count') is not None
+                else model_metrics['evaluation_scope']
+            ),
+            'gallery_spot_check_accuracy': (
+                round(gallery_check['accuracy'] * 100, 2)
+                if gallery_check.get('accuracy') is not None
+                else None
+            ),
+            'gallery_spot_check_count': gallery_check.get('count'),
+        })
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"Could not read model evaluation report: {exc}")
+
+# Analysis history is process-local; no fake historical records are inserted.
+analysis_history = []
+model = None
+tensorflow_model_path = os.environ.get(
+    'TENSORFLOW_MODEL_PATH', str(PROJECT_ROOT / 'deepfake_detector_model.keras')
+)
+if HAS_TF and os.path.isfile(tensorflow_model_path):
+    try:
+        model = load_model(tensorflow_model_path)
+        model_metrics.update({'version': 'TensorFlow model', 'model_status': 'loaded_tensorflow'})
+        print(f"TensorFlow model loaded from {tensorflow_model_path}")
+    except Exception as exc:
+        print(f"Could not load TensorFlow model: {exc}")
+
+try:
+    import torch
+    from torch import nn
+    from torchvision import models, transforms
+    HAS_TORCH = True
+except Exception as exc:
+    print(f"PyTorch inference unavailable: {exc}")
+
+if HAS_TORCH and experimental_inference_enabled and os.path.isfile(model_path):
+    try:
+        checkpoint = torch.load(model_path, map_location='cpu', weights_only=True)
+        torch_model = models.efficientnet_b0(weights=None)
+        torch_model.classifier[1] = nn.Linear(torch_model.classifier[1].in_features, 2)
+        torch_model.load_state_dict(checkpoint['state_dict'])
+        torch_model.eval()
+        normalization = checkpoint.get('normalization', {})
+        image_size = int(checkpoint.get('image_size', 224))
+        torch_preprocess = transforms.Compose([
+            transforms.Resize((image_size, image_size)),
+            transforms.ToTensor(),
+            transforms.Normalize(
+                mean=normalization.get('mean', (0.485, 0.456, 0.406)),
+                std=normalization.get('std', (0.229, 0.224, 0.225)),
+            ),
+        ])
+        model_metrics.update({
+            'version': 'Experimental EfficientNet-B0',
+            'model_status': 'loaded_experimental',
+        })
+        print(f"Experimental PyTorch model loaded from {model_path}")
+    except Exception as exc:
+        torch_model = None
+        torch_preprocess = None
+        print(f"Could not load experimental PyTorch model: {exc}")
+elif HAS_TORCH and os.path.isfile(model_path):
+    model_metrics.update({
+        'model_status': 'experimental_disabled',
+        'version': 'Experimental EfficientNet-B0 (disabled)',
+    })
+
+if not os.path.isfile(model_path) or not experimental_inference_enabled:
+    model_metrics.update({
+        'accuracy': None,
+        'precision': None,
+        'recall': None,
+        'f1_score': None,
+        'metric_scope': 'Evaluation report exists locally, but no enabled model is loaded on this deployment',
+    })
 
 @app.route('/', methods=['GET', 'POST'])
 def upload_file():
     """Handle file upload and prediction requests."""
     if request.method == 'POST':
+        if model is None and torch_model is None:
+            return render_template(
+                'index.html',
+                error='No trained model is available on this deployment. Image predictions are disabled rather than randomized.',
+                **model_metrics
+            ), 503
         if 'file' not in request.files:
             return render_template('index.html', error='No file part in the request', **model_metrics)
         
@@ -114,7 +243,7 @@ def upload_file():
                     'id': f"analysis_{int(time.time())}",
                     'timestamp': datetime.now().isoformat(),
                     'filename': secure_filename,
-                    'prediction': prediction,
+                    'prediction': 'Fake' if prediction > 0.5 else 'Real',
                     'confidence': prediction_percentage,
                     'is_edited': is_edited,
                     'editing_confidence': editing_percentage,
@@ -132,7 +261,11 @@ def upload_file():
                         os.remove(filename)
                 except:
                     pass
-                return render_template('index.html', error=f'Error processing image: {str(e)}', **model_metrics)
+                return render_template(
+                    'index.html',
+                    error=f'Image analysis failed: {str(e)}',
+                    **model_metrics
+                ), 503 if model is None and torch_model is None else 400
         else:
             return render_template('index.html', error='Allowed file types are PNG, JPG, JPEG', **model_metrics)
     
@@ -146,139 +279,85 @@ def get_analysis_history():
 @app.route('/api/model_stats')
 def get_model_stats():
     """API endpoint to get model statistics."""
-    return jsonify(model_metrics)
-
-# Training state management
-training_state = {
-    'status': 'idle',  # idle, training, completed, error
-    'current_epoch': 0,
-    'total_epochs': 0,
-    'progress': 0,
-    'metrics': {
-        'accuracy': 0,
-        'loss': 0,
-        'precision': 0,
-        'recall': 0
-    },
-    'message': '',
-    'model_available': False
-}
+    return jsonify({
+        **model_metrics,
+        'analyses_this_process': len(analysis_history),
+        'real_predictions_this_process': sum(item['prediction'] == 'Real' for item in analysis_history),
+        'fake_predictions_this_process': sum(item['prediction'] == 'Fake' for item in analysis_history),
+    })
 
 @app.route('/api/start_training', methods=['POST'])
 def start_training():
-    """Start model training with demo simulation."""
-    try:
-        data = request.get_json() or {}
-        epochs = data.get('epochs', 10)
-        batch_size = data.get('batch_size', 32)
-        learning_rate = data.get('learning_rate', 0.001)
-        
-        # Initialize training state
-        training_state['status'] = 'training'
-        training_state['current_epoch'] = 0
-        training_state['total_epochs'] = epochs
-        training_state['progress'] = 0
-        training_state['message'] = f'Training started with {epochs} epochs'
-        training_state['model_available'] = False
-        
-        return jsonify({
-            'status': 'success',
-            'message': f'Training started with {epochs} epochs, batch size {batch_size}, learning rate {learning_rate}',
-            'result': {
-                'epochs': epochs,
-                'batch_size': batch_size,
-                'learning_rate': learning_rate
-            }
-        })
-    except Exception as e:
-        training_state['status'] = 'error'
-        training_state['message'] = str(e)
-        return jsonify({
-            'status': 'error',
-            'message': f'Failed to start training: {str(e)}'
-        }), 500
+    """Training is an offline workflow; do not simulate training in the web app."""
+    return jsonify({
+        'status': 'unavailable',
+        'message': 'Real training runs offline using training/train_deepfake.py. This web endpoint does not simulate training.',
+        'model_available': torch_model is not None or model is not None,
+    }), 501
 
 @app.route('/api/training_status', methods=['GET'])
 def get_training_status():
-    """Get current training status with simulated progress."""
-    try:
-        # Simulate training progress
-        if training_state['status'] == 'training':
-            # Increment progress
-            if training_state['progress'] < 100:
-                training_state['progress'] += random.uniform(1, 5)
-                training_state['progress'] = min(100, training_state['progress'])
-                
-                # Update current epoch based on progress
-                training_state['current_epoch'] = int(
-                    (training_state['progress'] / 100) * training_state['total_epochs']
-                )
-                
-                # Simulate improving metrics
-                base_accuracy = 50 + (training_state['progress'] / 100) * 45
-                training_state['metrics']['accuracy'] = base_accuracy + random.uniform(-2, 2)
-                training_state['metrics']['loss'] = 2.0 - (training_state['progress'] / 100) * 1.5 + random.uniform(-0.1, 0.1)
-                training_state['metrics']['precision'] = base_accuracy + random.uniform(-3, 3)
-                training_state['metrics']['recall'] = base_accuracy + random.uniform(-3, 3)
-            else:
-                # Training completed
-                training_state['status'] = 'completed'
-                training_state['progress'] = 100
-                training_state['current_epoch'] = training_state['total_epochs']
-                training_state['model_available'] = True
-                training_state['message'] = 'Training completed successfully!'
-        
+    """Report the latest offline training progress from local training runs."""
+    training_root = PROJECT_ROOT / 'training_runs'
+    if not training_root.exists():
         return jsonify({
-            'status': training_state['status'],
-            'current_epoch': training_state['current_epoch'],
-            'total_epochs': training_state['total_epochs'],
-            'progress': round(training_state['progress'], 2),
-            'metrics': training_state['metrics'],
-            'message': training_state['message'],
-            'model_available': training_state['model_available']
+            'status': 'offline_only',
+            'message': 'Training is not running in this web process. Use the offline training script.',
+            'model_available': torch_model is not None or model is not None,
         })
-    except Exception as e:
+
+    status_files = sorted(
+        training_root.glob('**/training_status.json'),
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    )
+    if not status_files:
         return jsonify({
-            'status': 'error',
-            'message': str(e)
-        }), 500
+            'status': 'offline_only',
+            'message': 'No active offline training status file was found yet.',
+            'model_available': torch_model is not None or model is not None,
+        })
+
+    status_path = status_files[0]
+    try:
+        with open(status_path, 'r', encoding='utf-8') as status_file:
+            payload = json.load(status_file)
+    except (OSError, ValueError, TypeError):
+        return jsonify({
+            'status': 'offline_only',
+            'message': 'Training status file exists but could not be read.',
+            'model_available': torch_model is not None or model is not None,
+        })
+
+    progress = float(payload.get('progress_percent', 0.0))
+    accuracy = payload.get('accuracy')
+    loss = payload.get('loss')
+    return jsonify({
+        'status': payload.get('status', 'offline_only'),
+        'message': payload.get('note', 'Training is running offline.'),
+        'current_epoch': int(payload.get('epoch', 0)),
+        'total_epochs': int(payload.get('epochs_total', 0)),
+        'progress': progress,
+        'accuracy': accuracy,
+        'loss': loss,
+        'model_available': torch_model is not None or model is not None,
+    })
 
 @app.route('/api/stop_training', methods=['POST'])
 def stop_training():
-    """Stop the current training session."""
-    try:
-        training_state['status'] = 'idle'
-        training_state['progress'] = 0
-        training_state['current_epoch'] = 0
-        training_state['message'] = 'Training stopped by user'
-        
-        return jsonify({
-            'status': 'success',
-            'message': 'Training stopped successfully'
-        })
-    except Exception as e:
-        return jsonify({
-            'status': 'error',
-            'message': str(e)
-        }), 500
+    """There is no in-process training job to stop."""
+    return jsonify({'status': 'offline_only', 'message': 'No web training job is running.'}), 409
 
 @app.route('/api/download_model', methods=['GET'])
 def download_model():
-    """Download the trained model."""
+    """Serve the local checkpoint whenever it exists, even if the app is not actively loaded into memory."""
     try:
-        # Check if a model file exists
-        model_file = 'deepfake_detector_model.keras'
-        if os.path.exists(model_file):
-            return send_from_directory('.', model_file, as_attachment=True)
-        else:
-            # Return demo model config instead
-            demo_config = {
-                'model_type': 'demo',
-                'architecture': 'CNN',
-                'accuracy': training_state['metrics']['accuracy'],
-                'message': 'This is a demo model configuration. Train a real model to get actual weights.'
-            }
-            return jsonify(demo_config)
+        if not os.path.isfile(model_path):
+            return jsonify({
+                'status': 'unavailable',
+                'message': 'No local checkpoint was found for download. The experimental model is stored locally and is not included in GitHub.',
+            }), 404
+        return send_from_directory(os.path.dirname(model_path), os.path.basename(model_path), as_attachment=True)
     except Exception as e:
         return jsonify({
             'status': 'error',
@@ -317,7 +396,7 @@ def allowed_file(filename):
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
 
 def predict_image(file_path):
-    """Predict whether an image is Real or Fake."""
+    """Return fake probability and predicted-class confidence percentage."""
     try:
         if model and HAS_TF:
             # Use actual model prediction
@@ -333,19 +412,24 @@ def predict_image(file_path):
                 # Fallback in case model input pipeline differs
                 result = model.predict(np.expand_dims(image.img_to_array(image.load_img(file_path, target_size=(128, 128))), axis=0), verbose=0)
                 prediction = float(result[0][0])
-            prediction_percentage = prediction * 100
+            fake_probability = prediction
+            prediction_percentage = max(fake_probability, 1 - fake_probability) * 100
+        elif torch_model is not None and torch_preprocess is not None:
+            if not HAS_PIL:
+                raise RuntimeError('Pillow is required for PyTorch inference')
+            with Image.open(file_path) as source_image:
+                input_tensor = torch_preprocess(source_image.convert('RGB')).unsqueeze(0)
+            with torch.inference_mode():
+                probabilities = torch_model(input_tensor).softmax(dim=1)[0]
+            fake_probability = float(probabilities[0].item())
+            prediction_percentage = max(fake_probability, 1 - fake_probability) * 100
         else:
-            # Demo mode - generate realistic fake predictions
-            prediction = random.uniform(0.1, 0.9)
-            prediction_percentage = prediction * 100
+            raise RuntimeError('No trained inference model is loaded')
 
-        return prediction, prediction_percentage
+        return fake_probability, prediction_percentage
     except Exception as e:
         print(f"Error in predict_image: {e}")
-        # Return fallback values on error
-        prediction = random.uniform(0.1, 0.9)
-        prediction_percentage = prediction * 100
-        return prediction, prediction_percentage
+        raise
 
 def analyze_image_features(file_path):
     """Analyze various image features for detailed reporting."""
@@ -392,30 +476,29 @@ def analyze_image_features(file_path):
             }
         except Exception as e:
             print(f"Error in image analysis: {e}")
-            # Return fallback scores on error
             return {
-                'edge_score': round(random.uniform(75, 95), 1),
-                'color_score': round(random.uniform(80, 95), 1),
-                'texture_score': round(random.uniform(70, 90), 1),
-                'geometric_score': round(random.uniform(85, 95), 1),
-                'noise_level': round(random.uniform(10, 30), 1),
-                'compression_score': round(random.uniform(20, 40), 1)
+                'edge_score': None,
+                'color_score': None,
+                'texture_score': None,
+                'geometric_score': None,
+                'noise_level': None,
+                'compression_score': None
             }
 
-    # Demo mode - return realistic fake scores
+    # These handcrafted feature metrics require OpenCV and are unavailable here.
     return {
-        'edge_score': round(random.uniform(75, 95), 1),
-        'color_score': round(random.uniform(80, 95), 1),
-        'texture_score': round(random.uniform(70, 90), 1),
-        'geometric_score': round(random.uniform(85, 95), 1),
-        'noise_level': round(random.uniform(10, 30), 1),
-        'compression_score': round(random.uniform(20, 40), 1)
+        'edge_score': None,
+        'color_score': None,
+        'texture_score': None,
+        'geometric_score': None,
+        'noise_level': None,
+        'compression_score': None
     }
 
 def calculate_noise_level(gray_image):
     """Calculate noise level in the image."""
     if not HAS_CV2:
-        return round(random.uniform(10, 30), 1)
+        return None
     # Use standard deviation of Laplacian as noise measure
     laplacian = cv2.Laplacian(gray_image, cv2.CV_64F)
     noise = float(laplacian.std())
@@ -424,7 +507,7 @@ def calculate_noise_level(gray_image):
 def detect_compression_artifacts(img):
     """Detect JPEG compression artifacts."""
     if not HAS_CV2:
-        return round(random.uniform(20, 40), 1)
+        return None
     # Convert to YUV color space
     yuv = cv2.cvtColor(img, cv2.COLOR_BGR2YUV)
     y_channel = yuv[:, :, 0]
@@ -480,20 +563,15 @@ def detect_image_editing(file_path):
             return is_edited, editing_percentage
         except Exception as e:
             print(f"Error in editing detection: {e}")
-            # Return fallback values on error
-            editing_score = random.uniform(15, 75)
-            is_edited = editing_score > 45
-            return is_edited, editing_score
+            return False, None
 
-    # Demo mode - return realistic fake editing detection
-    editing_score = random.uniform(15, 75)
-    is_edited = editing_score > 45
-    return is_edited, editing_score
+    # Editing analysis is unavailable without OpenCV; do not simulate a result.
+    return False, None
 
 def detect_noise_inconsistencies(gray_image):
     """Detect noise inconsistencies that indicate editing."""
     if not HAS_CV2:
-        return round(random.uniform(10, 30), 1)
+        return None
     # Divide image into blocks and analyze noise
     h, w = gray_image.shape
     block_size = 32
@@ -513,7 +591,7 @@ def detect_noise_inconsistencies(gray_image):
 def detect_edge_inconsistencies(gray_image):
     """Detect edge inconsistencies that indicate editing."""
     if not HAS_CV2:
-        return round(random.uniform(10, 30), 1)
+        return None
     edges = cv2.Canny(gray_image, 50, 150)
 
     # Analyze edge density in different regions
@@ -535,7 +613,7 @@ def detect_edge_inconsistencies(gray_image):
 def detect_color_inconsistencies(img):
     """Detect color inconsistencies that indicate editing."""
     if not HAS_CV2:
-        return round(random.uniform(20, 40), 1)
+        return None
     # Convert to LAB color space for better color analysis
     lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)
     l_channel, a_channel, b_channel = cv2.split(lab)
@@ -575,29 +653,12 @@ def comprehensive_analysis(file_path):
         # 5. Create visualization
         visualization_url = create_visualization(file_path, feature_scores, prediction_label)
 
-        # 6. Enhanced analysis with percentages for real/fake/edited
-        # Generate realistic percentages that add up to 100%
-        base_real = random.uniform(20, 80)
-        base_fake = random.uniform(10, 70)
-        base_edited = random.uniform(5, 40)
-        
-        # Normalize to 100%
-        total = base_real + base_fake + base_edited
-        real_percentage = round((base_real / total) * 100, 2)
-        fake_percentage = round((base_fake / total) * 100, 2)
-        edited_percentage = round(100 - real_percentage - fake_percentage, 2)
-        
-        # Determine main prediction based on highest percentage
-        max_pct = max(real_percentage, fake_percentage, edited_percentage)
-        if max_pct == real_percentage:
-            main_prediction = 'Real'
-            confidence = real_percentage
-        elif max_pct == fake_percentage:
-            main_prediction = 'Fake'
-            confidence = fake_percentage
-        else:
-            main_prediction = 'Edited'
-            confidence = edited_percentage
+        # Binary classifier probabilities are separate from the editing heuristic.
+        fake_percentage = round(prediction * 100, 2)
+        real_percentage = round(100 - fake_percentage, 2)
+        edited_percentage = round(editing_percentage, 2) if editing_percentage is not None else None
+        main_prediction = prediction_label
+        confidence = round(prediction_percentage, 2)
 
         return {
             'prediction': main_prediction,
@@ -616,27 +677,7 @@ def comprehensive_analysis(file_path):
         }
     except Exception as e:
         print(f"Error in comprehensive_analysis: {e}")
-        # Return fallback analysis
-        return {
-            'prediction': 'Real',
-            'prediction_percentage': 75.0,
-            'confidence': 75.0,
-            'real_percentage': 75.0,
-            'fake_percentage': 15.0,
-            'edited_percentage': 10.0,
-            'is_edited': False,
-            'editing_percentage': 25.0,
-            'report': "Analysis completed with fallback mode due to processing error.",
-            'visualization_url': "/static/deepfake-detector.png",
-            'image_filename': os.path.basename(file_path),
-            'timestamp': datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            'edge_score': 85.0,
-            'color_score': 80.0,
-            'texture_score': 75.0,
-            'geometric_score': 90.0,
-            'noise_level': 20.0,
-            'compression_score': 30.0
-        }
+        raise
 
 def add_to_history(analysis_results):
     """Add analysis results to the history."""
@@ -646,15 +687,22 @@ def add_to_history(analysis_results):
 
 def generate_report(prediction, percentage, scores, is_edited, editing_percentage):
     """Generate a detailed text report."""
-    report = f"**Prediction:** The model is {percentage:.1f}% confident that the image is **{prediction}**.\n" \
-             f"**Editing Analysis:** The image is estimated to be **{'edited' if is_edited else 'original'}** with a {editing_percentage:.1f}% confidence score.\n\n" \
-             f"**Detailed Scores (0-100):**\n" \
-             f"- Edge Consistency: {scores['edge_score']}\n" \
-             f"- Color Consistency: {scores['color_score']}\n" \
-             f"- Texture Uniformity: {scores['texture_score']}\n" \
-             f"- Geometric Consistency: {scores['geometric_score']}\n" \
-             f"- Noise Level: {scores['noise_level']}\n" \
-             f"- Compression Artifacts: {scores['compression_score']}\n"
+    editing_report = (
+        f"**Editing Analysis:** Estimated **{'edited' if is_edited else 'original'}** with {editing_percentage:.1f}% heuristic score.\n\n"
+        if editing_percentage is not None
+        else "**Editing Analysis:** Unavailable (OpenCV is not installed).\n\n"
+    )
+    report = (
+        f"**Prediction:** The model is {percentage:.1f}% confident that the image is **{prediction}**.\n"
+        + editing_report
+        + "**Detailed Scores (0-100):**\n"
+        + f"- Edge Consistency: {scores['edge_score'] if scores['edge_score'] is not None else 'Unavailable'}\n"
+        + f"- Color Consistency: {scores['color_score'] if scores['color_score'] is not None else 'Unavailable'}\n"
+        + f"- Texture Uniformity: {scores['texture_score'] if scores['texture_score'] is not None else 'Unavailable'}\n"
+        + f"- Geometric Consistency: {scores['geometric_score'] if scores['geometric_score'] is not None else 'Unavailable'}\n"
+        + f"- Noise Level: {scores['noise_level'] if scores['noise_level'] is not None else 'Unavailable'}\n"
+        + f"- Compression Artifacts: {scores['compression_score'] if scores['compression_score'] is not None else 'Unavailable'}\n"
+    )
     return report
 
 def create_visualization(file_path, scores, prediction):
@@ -714,5 +762,5 @@ def create_visualization(file_path, scores, prediction):
 # No need for a custom handler
 
 if __name__ == '__main__':
-    port = int(os.environ.get('PORT', 5001))
+    port = int(os.environ.get('PORT', 5000))
     app.run(debug=False, host='0.0.0.0', port=port)

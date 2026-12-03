@@ -57,6 +57,8 @@ Thumbs.db
 *.h5
 *.pkl
 *.joblib
+*.pt
+*.pth
 
 # Data files
 data/
@@ -87,6 +89,10 @@ cloud_upload_results.json
 
 # Checkpoints
 checkpoints/
+
+# Locally generated training runs (weights, caches, and metrics)
+training_runs/
+!training/experiment_report.json
 
 # Documentation files (keep only README and HOW_TO_RUN)
 COMPLETE_GUIDE.md

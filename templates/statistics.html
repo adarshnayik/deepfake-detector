@@ -325,28 +325,29 @@
         <div class="main-container">
             <h1 class="page-title">Analytics & Statistics</h1>
             <p class="lead text-center">Comprehensive analysis and performance metrics</p>
+            <p class="small text-center text-muted">When an experimental model is enabled locally, benchmark metrics are from the held-out test set. Precision, recall and F1 refer to the fake class. Live counts are process-local.</p>
 
             <!-- Statistics Overview -->
             <div class="stats-overview">
                 <div class="stat-card stat-real">
                     <div class="stat-icon"><i class="fas fa-check-circle"></i></div>
-                    <div class="stat-number" id="totalReal">2,847</div>
-                    <div class="stat-label">Real Images Detected</div>
+                    <div class="stat-number" id="totalReal">0</div>
+                    <div class="stat-label">Real predictions (this process)</div>
                 </div>
                 <div class="stat-card stat-fake">
                     <div class="stat-icon"><i class="fas fa-times-circle"></i></div>
-                    <div class="stat-number" id="totalFake">1,293</div>
-                    <div class="stat-label">Deepfakes Detected</div>
+                    <div class="stat-number" id="totalFake">0</div>
+                    <div class="stat-label">Fake predictions (this process)</div>
                 </div>
                 <div class="stat-card stat-edited">
                     <div class="stat-icon"><i class="fas fa-edit"></i></div>
-                    <div class="stat-number" id="totalEdited">456</div>
-                    <div class="stat-label">Edited Images</div>
+                    <div class="stat-number" id="totalEdited">—</div>
+                    <div class="stat-label">Edit counts unavailable</div>
                 </div>
                 <div class="stat-card stat-accuracy">
                     <div class="stat-icon"><i class="fas fa-bullseye"></i></div>
-                    <div class="stat-number" id="overallAccuracy">94.2%</div>
-                    <div class="stat-label">Overall Accuracy</div>
+                    <div class="stat-number" id="overallAccuracy">Not measured</div>
+                    <div class="stat-label">Held-out test accuracy</div>
                 </div>
             </div>
 
@@ -371,27 +372,27 @@
                 
                 <div class="performance-metrics">
                     <div class="metric-item">
-                        <div class="metric-value">94.2%</div>
+                        <div class="metric-value" id="metricAccuracy">Not measured</div>
                         <div>Accuracy</div>
                     </div>
                     <div class="metric-item">
-                        <div class="metric-value">91.8%</div>
+                        <div class="metric-value" id="metricPrecision">Not measured</div>
                         <div>Precision</div>
                     </div>
                     <div class="metric-item">
-                        <div class="metric-value">89.5%</div>
+                        <div class="metric-value" id="metricRecall">Not measured</div>
                         <div>Recall</div>
                     </div>
                     <div class="metric-item">
-                        <div class="metric-value">90.6%</div>
+                        <div class="metric-value" id="metricF1">Not measured</div>
                         <div>F1-Score</div>
                     </div>
                     <div class="metric-item">
-                        <div class="metric-value">1.2s</div>
+                        <div class="metric-value">—</div>
                         <div>Avg Processing Time</div>
                     </div>
                     <div class="metric-item">
-                        <div class="metric-value">99.1%</div>
+                        <div class="metric-value" id="modelStatus">Unavailable</div>
                         <div>Uptime</div>
                     </div>
                 </div>
@@ -453,22 +454,22 @@
             trendsChart = new Chart(ctx, {
                 type: 'line',
                 data: {
-                    labels: generateDateLabels(7),
+                    labels: [],
                     datasets: [{
                         label: 'Real Images',
-                        data: [45, 52, 38, 67, 73, 89, 94],
+                        data: [],
                         borderColor: '#28a745',
                         backgroundColor: 'rgba(40, 167, 69, 0.1)',
                         tension: 0.4
                     }, {
                         label: 'Deepfakes',
-                        data: [23, 31, 19, 28, 35, 42, 38],
+                        data: [],
                         borderColor: '#dc3545',
                         backgroundColor: 'rgba(220, 53, 69, 0.1)',
                         tension: 0.4
                     }, {
                         label: 'Edited Images',
-                        data: [8, 12, 6, 15, 18, 21, 16],
+                        data: [],
                         borderColor: '#ffc107',
                         backgroundColor: 'rgba(255, 193, 7, 0.1)',
                         tension: 0.4
@@ -499,14 +500,14 @@
                 data: {
                     labels: ['Accuracy', 'Precision', 'Recall', 'F1-Score', 'Speed', 'Robustness'],
                     datasets: [{
-                        label: 'Current Model',
-                        data: [94.2, 91.8, 89.5, 90.6, 85.0, 88.3],
+                        label: 'Experimental model (local opt-in)',
+                        data: [],
                         borderColor: '#667eea',
                         backgroundColor: 'rgba(102, 126, 234, 0.2)',
                         pointBackgroundColor: '#667eea'
                     }, {
-                        label: 'Previous Model',
-                        data: [88.1, 86.2, 84.7, 85.4, 78.5, 82.1],
+                        label: 'No comparison data',
+                        data: [],
                         borderColor: '#764ba2',
                         backgroundColor: 'rgba(118, 75, 162, 0.2)',
                         pointBackgroundColor: '#764ba2'
@@ -523,7 +524,7 @@
                     }
                 }
             });
-        }
+            }
         
         function initDistributionChart() {
             const ctx = document.getElementById('distributionChart').getContext('2d');
@@ -533,7 +534,7 @@
                 data: {
                     labels: ['Real Images', 'Deepfakes', 'Edited Images'],
                     datasets: [{
-                        data: [2847, 1293, 456],
+                        data: [],
                         backgroundColor: ['#28a745', '#dc3545', '#ffc107'],
                         borderWidth: 0
                     }]
@@ -548,7 +549,7 @@
                     }
                 }
             });
-        }
+            }
         
         function initConfidenceChart() {
             const ctx = document.getElementById('confidenceChart').getContext('2d');
@@ -558,8 +559,8 @@
                 data: {
                     labels: ['0-20%', '21-40%', '41-60%', '61-80%', '81-100%'],
                     datasets: [{
-                        label: 'Confidence Distribution',
-                        data: [45, 123, 287, 892, 2249],
+                        label: 'Confidence Distribution (no data)',
+                        data: [],
                         backgroundColor: [
                             'rgba(220, 53, 69, 0.8)',
                             'rgba(255, 193, 7, 0.8)',
@@ -608,25 +609,25 @@
                 case 'daily':
                     newLabels = generateDateLabels(7);
                     newData = [
-                        [45, 52, 38, 67, 73, 89, 94],
-                        [23, 31, 19, 28, 35, 42, 38],
-                        [8, 12, 6, 15, 18, 21, 16]
+                        [],
+                        [],
+                        []
                     ];
                     break;
                 case 'weekly':
                     newLabels = ['Week 1', 'Week 2', 'Week 3', 'Week 4'];
                     newData = [
-                        [312, 398, 445, 523],
-                        [156, 187, 203, 234],
-                        [67, 89, 92, 108]
+                        [],
+                        [],
+                        []
                     ];
                     break;
                 case 'monthly':
                     newLabels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'];
                     newData = [
-                        [1245, 1398, 1567, 1789, 1923, 2156],
-                        [567, 634, 712, 823, 891, 967],
-                        [234, 267, 298, 334, 367, 398]
+                        [],
+                        [],
+                        []
                     ];
                     break;
             }
@@ -638,18 +639,15 @@
             trendsChart.update();
         }
         
-        function populateRecentActivity() {
-            const activities = [
-                { type: 'real', title: 'Real image detected', confidence: '96.8%', time: '2 minutes ago' },
-                { type: 'fake', title: 'Deepfake detected', confidence: '89.3%', time: '5 minutes ago' },
-                { type: 'real', title: 'Real image detected', confidence: '94.1%', time: '8 minutes ago' },
-                { type: 'edited', title: 'Edited image detected', confidence: '87.6%', time: '12 minutes ago' },
-                { type: 'fake', title: 'Deepfake detected', confidence: '91.2%', time: '15 minutes ago' },
-                { type: 'real', title: 'Real image detected', confidence: '98.4%', time: '18 minutes ago' }
-            ];
+        function populateRecentActivity(activities = []) {
             
             const container = document.getElementById('recentActivity');
             container.innerHTML = '';
+
+            if (!activities.length) {
+                container.textContent = 'No image predictions recorded in this process.';
+                return;
+            }
             
             activities.forEach(activity => {
                 const item = document.createElement('div');
@@ -673,32 +671,46 @@
         }
         
         // Update statistics periodically
-        function updateStatistics() {
-            // Simulate real-time updates
-            const realCount = document.getElementById('totalReal');
-            const fakeCount = document.getElementById('totalFake');
-            const editedCount = document.getElementById('totalEdited');
-            
-            // Randomly increment counters
-            if (Math.random() > 0.7) {
-                const currentReal = parseInt(realCount.textContent.replace(',', ''));
-                realCount.textContent = (currentReal + 1).toLocaleString();
-            }
-            
-            if (Math.random() > 0.8) {
-                const currentFake = parseInt(fakeCount.textContent.replace(',', ''));
-                fakeCount.textContent = (currentFake + 1).toLocaleString();
-            }
-            
-            if (Math.random() > 0.9) {
-                const currentEdited = parseInt(editedCount.textContent.replace(',', ''));
-                editedCount.textContent = (currentEdited + 1).toLocaleString();
+        async function updateStatistics() {
+            try {
+                const [statsResponse, historyResponse] = await Promise.all([
+                    fetch('/api/model_stats'),
+                    fetch('/api/analysis_history')
+                ]);
+                if (!statsResponse.ok || !historyResponse.ok) throw new Error('Statistics API request failed');
+                const stats = await statsResponse.json();
+                const history = await historyResponse.json();
+                document.getElementById('totalReal').textContent = stats.real_predictions_this_process ?? 0;
+                document.getElementById('totalFake').textContent = stats.fake_predictions_this_process ?? 0;
+                const hasLoadedModel = stats.model_status === 'loaded_experimental' || stats.model_status === 'loaded_tensorflow';
+                document.getElementById('overallAccuracy').textContent = !hasLoadedModel || stats.accuracy == null ? 'Not measured' : `${stats.accuracy}%`;
+                document.getElementById('metricAccuracy').textContent = !hasLoadedModel || stats.accuracy == null ? 'Not measured' : `${stats.accuracy}%`;
+                document.getElementById('metricPrecision').textContent = !hasLoadedModel || stats.precision == null ? 'Not measured' : `${stats.precision}%`;
+                document.getElementById('metricRecall').textContent = !hasLoadedModel || stats.recall == null ? 'Not measured' : `${stats.recall}%`;
+                document.getElementById('metricF1').textContent = !hasLoadedModel || stats.f1_score == null ? 'Not measured' : `${stats.f1_score}%`;
+                document.getElementById('modelStatus').textContent = stats.model_status || 'Unavailable';
+                document.getElementById('overallAccuracy').title = stats.evaluation_scope || 'No evaluation scope reported';
+                const galleryLabel = document.querySelector('#overallAccuracy').closest('.stat-card');
+                if (galleryLabel && stats.gallery_spot_check_accuracy != null) {
+                    galleryLabel.title = `Project gallery spot-check: ${stats.gallery_spot_check_accuracy}% (${stats.gallery_spot_check_count} images)`;
+                }
+                performanceChart.data.datasets[0].data = hasLoadedModel ? [stats.accuracy, stats.precision, stats.recall, stats.f1_score, 0, 0].map(value => Number(value) || 0) : [];
+                performanceChart.update();
+                populateRecentActivity(history.map(item => ({
+                    type: item.prediction === 'Real' ? 'real' : 'fake',
+                    title: `${item.prediction} prediction: ${item.filename}`,
+                    confidence: `${Number(item.confidence).toFixed(1)}%`,
+                    time: item.timestamp
+                })));
+            } catch (error) {
+                console.error('Could not load live statistics:', error);
             }
         }
         
         // Initialize everything when page loads
         document.addEventListener('DOMContentLoaded', function() {
             initializeCharts();
+            updateStatistics();
             
             // Update statistics every 30 seconds
             setInterval(updateStatistics, 30000);

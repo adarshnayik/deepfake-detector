@@ -1,8 +1,9 @@
 {
-  "total_images": 13,
-  "real_images": 5,
-  "fake_images": 5,
-  "accuracy_rate": 95.8,
-  "last_updated": "2024-01-20",
+  "total_images": 41,
+  "real_images": 10,
+  "fake_images": 31,
+  "accuracy_rate": null,
+  "last_updated": "2026-10-15",
+  "accuracy_note": "No verified ground-truth accuracy for the gallery itself. Experimental model spot-check: 22/41 correct (53.7%); not an independent benchmark.",
   "categories": 5
 }

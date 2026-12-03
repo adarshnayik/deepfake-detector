@@ -6,7 +6,7 @@ Live Model - https://deepfake-detector-ai.vercel.app/
 [![TensorFlow](https://img.shields.io/badge/TensorFlow-2.x-orange.svg)](https://tensorflow.org)
 [![Vercel](https://img.shields.io/badge/Deployed%20on-Vercel-black.svg)](https://vercel.com)
 
-> **Advanced AI-powered platform for detecting deepfake images with real-time training capabilities and comprehensive analytics.**
+> **Experimental face-image research demo with offline training and measured held-out evaluation. The current model is not production validated.**
 
 ![Deepfake Detector](deepfake-detector.png)
 
@@ -14,31 +14,32 @@ Live Model - https://deepfake-detector-ai.vercel.app/
 
 ## 🌟 Key Features
 
+> **Model status (experimental):** The local app selects the newest completed EfficientNet-B0 training run automatically; set `DEEPFAKE_MODEL_PATH` to override it. Dataset test accuracy does not establish accuracy on photos from a specific device or camera. The previously evaluated checkpoint scored 94.36% on its 21,316-image held-out test split, but only 22/41 (53.7%) on the project's gallery spot-check, so it is not production validated. Local checkpoints are not committed or deployed to Vercel. See [training/experiment_report.json](training/experiment_report.json).
+
 ### 🎯 **Core Detection**
-- **Multi-Model Support**: Train and deploy custom CNN models
-- **Real-time Analysis**: Instant deepfake detection with confidence scores
-- **Batch Processing**: Analyze multiple images simultaneously
+- **Experimental Model**: The latest completed offline-trained EfficientNet-B0 checkpoint, when available
+- **Local Image Inference**: Experimental predictions from the selected local checkpoint
+- **Batch Processing**: Not currently implemented
 - **Advanced Metrics**: Precision, recall, F1-score, and accuracy tracking
 
 ### 🚀 **Training System**
-- **Interactive Training Interface**: Real-time progress monitoring
-- **Live Metrics Dashboard**: Training/validation loss and accuracy graphs
-- **Epoch-by-Epoch Tracking**: Detailed performance visualization
-- **Model Checkpointing**: Automatic saving of best models
-- **Training Logs**: Comprehensive training history and analytics
+- **Offline Training Script**: Runs locally and uses train/validation/test splits
+- **Evaluation Report**: Separate held-out test results; web UI does not simulate training
+- **Model Checkpointing**: Experimental checkpoint saved locally and ignored by Git
+- **Training Logs**: Kept in local, ignored run directories
 
 ### 📊 **Analytics & Visualization**
-- **Real-time Statistics**: Live performance metrics and system health
+- **Statistics**: Held-out evaluation results and current-process prediction counts
 - **Interactive Charts**: Beautiful Chart.js visualizations
-- **Training History**: Complete training session analytics
-- **Model Comparison**: Compare different model performances
-- **Detection Gallery**: Browse analyzed images with results
+- **Training Report**: Saved experimental held-out evaluation metrics
+- **Model Comparison**: Not available until comparable evaluated models exist
+- **Detection Gallery**: Browse example images (labels are not an independent benchmark)
 
 ### 🎨 **Modern UI/UX**
 - **Responsive Design**: Mobile-first, works on all devices
 - **Dark/Light Themes**: Customizable interface themes
 - **Drag & Drop Upload**: Intuitive file upload experience
-- **Real-time Updates**: Live progress bars and notifications
+- **Live Progress**: No web-simulated training progress; real training runs offline
 - **Professional Dashboard**: Clean, modern interface design
 
 ---
@@ -99,7 +100,7 @@ flask --app api.index run
   - Learning rate
   - Model architecture
 - Start training and monitor:
-  - Real-time loss/accuracy graphs
+    - Offline training and held-out evaluation report (web dashboard does not simulate training)
   - Epoch progress bars
   - Training logs
   - Validation metrics
@@ -237,13 +238,13 @@ Output (2 classes: Real/Fake)
 
 | Metric | Value |
 |--------|-------|
-| **Accuracy** | 88.3% |
-| **Precision** | 89.1% |
-| **Recall** | 87.5% |
-| **F1-Score** | 88.3% |
-| **Inference Time** | ~0.2s per image |
+| **Held-out test accuracy** | 94.36% (one experimental epoch) |
+| **Fake-class precision** | 94.43% |
+| **Fake-class recall** | 94.33% |
+| **Fake-class F1** | 94.38% |
+| **Project gallery spot-check** | 53.7% (22/41; not an independent benchmark) |
 
-*Note: Metrics vary based on trained model and dataset*
+*The test set contains 21,316 identity-isolated examples and was not used for training/model selection. Poor gallery transfer means this model is not production validated. See `training/experiment_report.json`.*
 
 ---
 
@@ -319,6 +320,12 @@ Contributions are welcome! Please follow these steps:
 - **Chart.js** - Data visualization
 - **Vercel** - Deployment platform
 - All contributors and researchers in deepfake detection
+
+## Experimental local model inference
+
+The trained checkpoint is stored locally in the ignored `training_runs/` directory and is not uploaded to GitHub. Install the packages from `training/requirements.txt`, then set `DEEPFAKE_ENABLE_EXPERIMENTAL_MODEL=1` and `DEEPFAKE_MODEL_PATH` to the checkpoint path before starting Flask. The model remains opt-in because its in-project gallery spot-check was only 53.7%. Hosted Vercel deployments do not include the checkpoint or PyTorch dependencies and will return an unavailable-model response instead of random predictions.
+
+The contact form posts to FormSubmit at `adarshnayik2@gmail.com`; the mailbox owner must complete the service's first-use confirmation before submissions can be delivered. No email credentials are stored in this repository.
 
 ---
 

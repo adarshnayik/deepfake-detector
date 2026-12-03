@@ -57,7 +57,7 @@ requests==2.32.5
 ## 🎯 **What Changed:**
 
 ### **Removed Dependencies:**
-- ❌ `tensorflow` (~500MB) - App has fallback for demo mode
+- ❌ `tensorflow` (~500MB) - Only required for a separate TensorFlow model; without a compatible model, predictions are disabled
 - ❌ `opencv-python-headless` (~500MB) - App has fallback for image analysis
 - ❌ `matplotlib` (~100MB) - Not needed for web deployment
 - ❌ `scikit-learn` (~50MB) - Not needed for web deployment
@@ -94,7 +94,7 @@ except Exception:
     HAS_CV2 = False
 ```
 
-**Result:** App runs in **demo mode** with simulated predictions. All features work!
+**Result:** Without a deployed model, prediction requests are rejected rather than filled with simulated results. Static pages remain available.
 
 ---
 
@@ -142,8 +142,8 @@ If you want to start fresh:
 
 After deployment with lightweight dependencies:
 
-- ✅ **Image Upload** - Works perfectly
-- ✅ **Deepfake Detection** - Demo mode with simulated predictions
+- ⚠️ **Image Upload** - Prediction requests return unavailable unless a compatible model is installed
+- ⚠️ **Deepfake detection** - Disabled unless an appropriate model is deployed
 - ✅ **Image Analysis** - Basic analysis with Pillow
 - ✅ **All Pages** - Home, About, Contact, Training, Statistics
 - ✅ **API Endpoints** - All endpoints functional
@@ -153,17 +153,17 @@ After deployment with lightweight dependencies:
 
 ## ⚠️ **What's Different:**
 
-### **Demo Mode Features:**
-- Predictions are **simulated** (not real ML model)
-- Image analysis uses **Pillow** instead of OpenCV
-- Training dashboard shows **simulated progress**
-- All UI features work normally
+### **Model Availability:**
+- Predictions are disabled when no compatible model is loaded; they are not simulated
+- OpenCV-specific image analysis is unavailable if OpenCV is not installed
+- Training is offline; the web dashboard reports that it is not running
+- Static pages remain available
 
 ### **Why This Is OK:**
 - Vercel is for **demonstration** and **frontend**
 - Real ML inference should be on **dedicated servers** (AWS, GCP, Azure)
-- This setup is perfect for **portfolio/showcase**
-- Users can still see all features and UI
+- This setup can host the UI and documentation
+- Do not present predictions as available without a deployed and validated model
 
 ---
 
@@ -280,9 +280,9 @@ checkpoints/
 ### **Runtime Output (Success):**
 ```
 TensorFlow not available - running without model inference
-OpenCV not available - image analysis will use fallbacks
+OpenCV not available - image feature analysis unavailable
 Flask app started successfully
-Running in demo mode
+Image prediction unavailable until a compatible model is installed
 ```
 
 ---
@@ -309,7 +309,7 @@ git push origin main
 
 ### **For Vercel (Production Demo):**
 - Use `requirements.txt` (lightweight)
-- Demo mode is perfect for showcasing
+- Predictions remain disabled until a compatible model is installed
 - Fast deployment and response times
 
 ### **For Local Development:**
@@ -329,7 +329,7 @@ git push origin main
 **Problem:** Deployment taking 10+ minutes and failing
 **Cause:** Heavy dependencies (TensorFlow, OpenCV, etc.)
 **Solution:** Lightweight requirements.txt without ML libraries
-**Result:** Deployment in ~1 minute, app works in demo mode
+**Result:** Deployment is lightweight; prediction routes return unavailable without a compatible model
 
 ---
 

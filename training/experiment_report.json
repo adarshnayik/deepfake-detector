@@ -1,0 +1,23 @@
+{
+  "status": "experimental_not_production_validated",
+  "architecture": "EfficientNet-B0",
+  "epochs": 1,
+  "dataset": "ThinothW/Deepfake-Identity-Isolated-Dataset-PreP",
+  "dataset_use_note": "Research-use dataset; users must verify original source dataset terms.",
+  "held_out_test": {
+    "count": 21316,
+    "accuracy": 0.9435635203602928,
+    "balanced_accuracy": 0.9435646997737315,
+    "fake_precision": 0.9442730247779336,
+    "fake_recall": 0.9433028208481226,
+    "fake_f1": 0.9437876734732021,
+    "real_recall": 0.9438265786993403,
+    "test_set_used_for_training_or_selection": false
+  },
+  "project_gallery_spot_check": {
+    "count": 41,
+    "correct": 22,
+    "accuracy": 0.5365853658536586,
+    "notes": "Small in-project gallery check, not an independent benchmark; indicates poor domain transfer and that production use is not justified."
+  }
+}

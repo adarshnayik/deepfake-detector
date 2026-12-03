@@ -441,7 +441,7 @@
             <!-- Header Section -->
             <div class="header-section">
                 <h1 class="header-title">AI Deepfake Detector</h1>
-                <p class="lead">Advanced AI-powered deepfake detection with comprehensive analysis</p>
+                <p class="lead">Experimental face-image classifier with dataset evaluation results; not production validated.</p>
             </div>
 
             <!-- Model Information -->
@@ -449,19 +449,19 @@
                 <h5><i class="fas fa-robot me-2"></i>Model Performance</h5>
                 <div class="model-stats">
                     <div class="model-stat">
-                        <div class="model-stat-value">{{ accuracy }}%</div>
+                        <div class="model-stat-value">{{ accuracy ~ '%' if model_status == 'loaded_experimental' and accuracy is not none else 'Not measured' }}</div>
                         <div class="model-stat-label">Accuracy</div>
                     </div>
                     <div class="model-stat">
-                        <div class="model-stat-value">{{ precision }}%</div>
+                        <div class="model-stat-value">{{ precision ~ '%' if model_status == 'loaded_experimental' and precision is not none else 'Not measured' }}</div>
                         <div class="model-stat-label">Precision</div>
                     </div>
                     <div class="model-stat">
-                        <div class="model-stat-value">{{ recall }}%</div>
+                        <div class="model-stat-value">{{ recall ~ '%' if model_status == 'loaded_experimental' and recall is not none else 'Not measured' }}</div>
                         <div class="model-stat-label">Recall</div>
                     </div>
                     <div class="model-stat">
-                        <div class="model-stat-value">{{ f1_score }}%</div>
+                        <div class="model-stat-value">{{ f1_score ~ '%' if model_status == 'loaded_experimental' and f1_score is not none else 'Not measured' }}</div>
                         <div class="model-stat-label">F1 Score</div>
                     </div>
                     <div class="model-stat">
@@ -469,6 +469,13 @@
                         <div class="model-stat-label">Version</div>
                     </div>
                 </div>
+                <p class="small text-muted mt-2 mb-0">
+                    Status: {{ model_status }}. {{ evaluation_scope }}.
+                    {% if gallery_spot_check_accuracy is not none %}
+                    Project gallery spot-check: {{ gallery_spot_check_accuracy }}% ({{ gallery_spot_check_count }} images).
+                    {% endif %}
+                    {% if model_status == 'experimental_disabled' %} Enable only for evaluation with DEEPFAKE_ENABLE_EXPERIMENTAL_MODEL=1; not production validated.{% endif %}
+                </p>
             </div>
 
             <!-- Upload Section -->
@@ -505,7 +512,9 @@
                 <div class="row mb-4">
                     <div class="col-md-6">
                         <h5>Prediction: <span class="badge bg-{{ 'danger' if prediction == 'Fake' else 'success' }}">{{ prediction }}</span>
-                            {% if is_edited %}
+                            {% if editing_percentage is none %}
+                            <span class="editing-indicator">Editing analysis unavailable</span>
+                            {% elif is_edited %}
                             <span class="editing-indicator edited-yes">Edited</span>
                             {% else %}
                             <span class="editing-indicator edited-no">Original</span>
@@ -520,7 +529,7 @@
                     <div class="col-md-6">
                         <h6>Processing Time: {{ processing_time }}s</h6>
                         <h6>Analyzed: {{ timestamp }}</h6>
-                        {% if editing_percentage %}
+                        {% if editing_percentage is not none %}
                         <h6>Editing Confidence: {{ editing_percentage }}%</h6>
                         {% endif %}
                     </div>
@@ -529,27 +538,27 @@
                 <!-- Feature Analysis -->
                 <div class="metrics-grid">
                     <div class="metric-card">
-                        <div class="metric-value text-info">{{ edge_score }}</div>
+                        <div class="metric-value text-info">{{ edge_score if edge_score is not none else 'Unavailable' }}</div>
                         <div class="metric-label">Edge Score</div>
                     </div>
                     <div class="metric-card">
-                        <div class="metric-value text-warning">{{ color_score }}</div>
+                        <div class="metric-value text-warning">{{ color_score if color_score is not none else 'Unavailable' }}</div>
                         <div class="metric-label">Color Score</div>
                     </div>
                     <div class="metric-card">
-                        <div class="metric-value text-success">{{ texture_score }}</div>
+                        <div class="metric-value text-success">{{ texture_score if texture_score is not none else 'Unavailable' }}</div>
                         <div class="metric-label">Texture Score</div>
                     </div>
                     <div class="metric-card">
-                        <div class="metric-value text-primary">{{ geometric_score }}</div>
+                        <div class="metric-value text-primary">{{ geometric_score if geometric_score is not none else 'Unavailable' }}</div>
                         <div class="metric-label">Geometric Score</div>
                     </div>
                     <div class="metric-card">
-                        <div class="metric-value text-secondary">{{ noise_level }}</div>
+                        <div class="metric-value text-secondary">{{ noise_level if noise_level is not none else 'Unavailable' }}</div>
                         <div class="metric-label">Noise Level</div>
                     </div>
                     <div class="metric-card">
-                        <div class="metric-value text-danger">{{ compression_score }}</div>
+                        <div class="metric-value text-danger">{{ compression_score if compression_score is not none else 'Unavailable' }}</div>
                         <div class="metric-label">Compression</div>
                     </div>
                 </div>

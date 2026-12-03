@@ -1,194 +1,103 @@
-let isTraining = false;
-let currentEpoch = 0;
-let totalEpochs = 100;
-let currentBatch = 0;
-let totalBatches = 100; // UI-only simulation for batch progress
-let trainingInterval = null;
 let trainingChart = null;
 
-// Metrics storage
-let metrics = {
-    accuracy: [],
-    loss: [],
-    precision: [],
-    recall: []
-};
+function addLogEntry(message) {
+    const container = document.getElementById('trainingLog');
+    if (!container) return;
+    const entry = document.createElement('div');
+    entry.className = 'log-entry';
+    entry.textContent = `[${new Date().toLocaleString()}] ${message}`;
+    container.appendChild(entry);
+    container.scrollTop = container.scrollHeight;
+}
+
+function setOfflineStatus() {
+    const status = document.getElementById('statusText');
+    if (status) status.textContent = 'Offline training only';
+    const indicator = document.getElementById('trainingStatus');
+    if (indicator) indicator.className = 'status-indicator status-idle';
+    for (const id of ['pauseTraining', 'stopTraining']) {
+        const button = document.getElementById(id);
+        if (button) button.style.display = 'none';
+    }
+}
+
+function updateTrainingProgressUI(data) {
+    const statusEl = document.getElementById('statusText');
+    const indicatorEl = document.getElementById('trainingStatus');
+    const currentEpochEl = document.getElementById('currentEpoch');
+    const totalEpochsEl = document.getElementById('totalEpochs');
+    const epochProgressEl = document.getElementById('epochProgress');
+    const currentBatchEl = document.getElementById('currentBatch');
+    const totalBatchesEl = document.getElementById('totalBatches');
+
+    const status = data && data.status ? data.status : 'offline_only';
+    const progress = Number(data && data.progress ? data.progress : 0);
+    const currentEpoch = Number(data && data.current_epoch ? data.current_epoch : 0);
+    const totalEpochs = Number(data && data.total_epochs ? data.total_epochs : 100);
+
+    if (statusEl) {
+        if (status === 'completed') {
+            statusEl.textContent = 'Completed';
+        } else if (status === 'running') {
+            statusEl.textContent = 'Running';
+        } else {
+            statusEl.textContent = 'Offline training only';
+        }
+    }
+
+    if (indicatorEl) {
+        indicatorEl.className = status === 'running' ? 'status-indicator status-running' : 'status-indicator status-idle';
+    }
+
+    if (currentEpochEl) currentEpochEl.textContent = String(currentEpoch);
+    if (totalEpochsEl) totalEpochsEl.textContent = String(totalEpochs || 100);
+    if (epochProgressEl) {
+        epochProgressEl.style.width = `${Math.min(100, Math.max(0, progress))}%`;
+        epochProgressEl.textContent = `${Math.round(progress)}%`;
+    }
+    if (currentBatchEl) currentBatchEl.textContent = String(Math.max(1, Math.min(currentEpoch, totalEpochs || 1)));
+    if (totalBatchesEl) totalBatchesEl.textContent = String(totalEpochs || 1);
+}
 
 async function startTraining() {
-    if (isTraining) return;
-
-    try {
-        isTraining = true;
-        currentEpoch = 0;
-        currentBatch = 0;
-
-        // Reset metrics and chart
-        metrics = { accuracy: [], loss: [], precision: [], recall: [] };
-        trainingChart.data.labels = [];
-        trainingChart.data.datasets[0].data = [];
-        trainingChart.data.datasets[1].data = [];
-        trainingChart.update();
-
-        // Update UI status
-        document.getElementById('trainingStatus').className = 'status-indicator status-training';
-        document.getElementById('statusText').textContent = 'Training';
-        document.getElementById('startTraining').style.display = 'none';
-        document.getElementById('pauseTraining').style.display = 'inline-block';
-        document.getElementById('stopTraining').style.display = 'inline-block';
-        addLogEntry('Initiating training session...');
-
-        // Kick off training with defaults; server persists and manages real session
-        const response = await fetch('/api/start_training', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ epochs: totalEpochs, batch_size: 32, learning_rate: 0.001 })
-        });
-        const data = await response.json();
-
-        if (data.status === 'success') {
-            addLogEntry(data.message || 'Training started');
-            // Ensure totals reflect server config
-            if (typeof data.result?.epochs === 'number') {
-                totalEpochs = data.result.epochs;
-                document.getElementById('totalEpochs').textContent = totalEpochs;
-            }
-            // Poll server for status
-            trainingInterval = setInterval(updateTrainingStatus, 1000);
-        } else {
-            throw new Error(data.message || 'Failed to start training');
-        }
-    } catch (error) {
-        console.error('Error starting training:', error);
-        addLogEntry('Error starting training: ' + error.message);
-        stopTraining();
-    }
+    setOfflineStatus();
+    addLogEntry('Training runs offline. Use training/train_deepfake.py; this dashboard does not simulate training or metrics.');
 }
 
 function pauseTraining() {
-    if (!isTraining) return;
-    isTraining = false;
-    if (trainingInterval) {
-        clearInterval(trainingInterval);
-        trainingInterval = null;
-    }
-    document.getElementById('trainingStatus').className = 'status-indicator status-idle';
-    document.getElementById('statusText').textContent = 'Paused';
-    document.getElementById('startTraining').style.display = 'inline-block';
-    document.getElementById('pauseTraining').style.display = 'none';
-    addLogEntry('Training paused');
+    addLogEntry('There is no web-based training process to pause.');
 }
 
 function stopTraining() {
-    isTraining = false;
-    if (trainingInterval) {
-        clearInterval(trainingInterval);
-        trainingInterval = null;
-    }
-    document.getElementById('trainingStatus').className = 'status-indicator status-idle';
-    document.getElementById('statusText').textContent = 'Stopped';
-    document.getElementById('startTraining').style.display = 'inline-block';
-    document.getElementById('pauseTraining').style.display = 'none';
-    document.getElementById('stopTraining').style.display = 'none';
-    addLogEntry('Training stopped');
+    addLogEntry('There is no web-based training process to stop.');
 }
 
 async function updateTrainingStatus() {
-    if (!isTraining) return;
     try {
         const response = await fetch('/api/training_status');
         const data = await response.json();
-
-        if (data.status === 'training') {
-            // Update epoch progress
-            const epochProgress = Math.max(0, Math.min(100, data.progress || 0));
-            document.getElementById('epochProgress').style.width = epochProgress + '%';
-            document.getElementById('epochProgress').textContent = Math.round(epochProgress) + '%';
-
-            // Mirror batch progress (no batch granularity from API yet)
-            document.getElementById('batchProgress').style.width = epochProgress + '%';
-            document.getElementById('batchProgress').textContent = Math.round(epochProgress) + '%';
-            document.getElementById('currentBatch').textContent = Math.round((epochProgress / 100) * totalBatches);
-            document.getElementById('totalBatches').textContent = totalBatches;
-
-            // Counters
-            currentEpoch = data.current_epoch || currentEpoch;
-            totalEpochs = data.total_epochs || totalEpochs;
-            document.getElementById('currentEpoch').textContent = currentEpoch;
-            document.getElementById('totalEpochs').textContent = totalEpochs;
-
-            // Metrics
-            if (data.metrics) {
-                updateMetrics(
-                    Number(data.metrics.accuracy || 0),
-                    Number(data.metrics.loss || 0),
-                    Number(data.metrics.precision || 0),
-                    Number(data.metrics.recall || 0)
-                );
-            }
-        } else if (data.status === 'completed') {
-            document.getElementById('epochProgress').style.width = '100%';
-            document.getElementById('epochProgress').textContent = '100%';
-            document.getElementById('batchProgress').style.width = '100%';
-            document.getElementById('batchProgress').textContent = '100%';
-            addLogEntry('Training completed successfully!');
-            stopTraining();
-        } else if (data.status === 'idle') {
-            // Keep UI idle if server reports no active session
-            document.getElementById('statusText').textContent = 'Idle';
-        } else if (data.status === 'error') {
-            throw new Error(data.message || 'Training failed');
+        if (data && data.status) {
+            updateTrainingProgressUI(data);
+            if (data.message) addLogEntry(data.message);
+        } else {
+            setOfflineStatus();
         }
     } catch (error) {
-        console.error('Error updating training status:', error);
-        addLogEntry('Error: ' + error.message);
-        stopTraining();
+        console.error('Could not read training status:', error);
+        setOfflineStatus();
     }
-}
-
-function updateMetrics(accuracy, loss, precision, recall) {
-    // Update metric displays
-    document.getElementById('accuracy').textContent = accuracy.toFixed(1) + '%';
-    document.getElementById('loss').textContent = loss.toFixed(3);
-    document.getElementById('precision').textContent = precision.toFixed(1) + '%';
-    document.getElementById('recall').textContent = recall.toFixed(1) + '%';
-
-    // Update chart data with sliding window
-    metrics.accuracy.push(accuracy);
-    metrics.loss.push(loss);
-    if (metrics.accuracy.length > 50) {
-        metrics.accuracy.shift();
-        metrics.loss.shift();
-        trainingChart.data.labels.shift();
-    }
-    trainingChart.data.labels.push(`Epoch ${currentEpoch}`);
-    trainingChart.data.datasets[0].data = metrics.accuracy;
-    trainingChart.data.datasets[1].data = metrics.loss;
-    trainingChart.update();
 }
 
 function initializeChart() {
-    const ctx = document.getElementById('trainingChart').getContext('2d');
-
-    trainingChart = new Chart(ctx, {
+    const canvas = document.getElementById('trainingChart');
+    if (!canvas || typeof Chart === 'undefined') return;
+    trainingChart = new Chart(canvas.getContext('2d'), {
         type: 'line',
         data: {
             labels: [],
             datasets: [
-                {
-                    label: 'Accuracy',
-                    data: [],
-                    borderColor: '#28a745',
-                    backgroundColor: 'rgba(40, 167, 69, 0.1)',
-                    tension: 0.4
-                },
-                {
-                    label: 'Loss',
-                    data: [],
-                    borderColor: '#dc3545',
-                    backgroundColor: 'rgba(220, 53, 69, 0.1)',
-                    tension: 0.4,
-                    yAxisID: 'y1'
-                }
+                { label: 'Accuracy', data: [], borderColor: '#28a745', backgroundColor: 'rgba(40, 167, 69, 0.1)', tension: 0.4 },
+                { label: 'Loss', data: [], borderColor: '#dc3545', backgroundColor: 'rgba(220, 53, 69, 0.1)', tension: 0.4, yAxisID: 'y1' }
             ]
         },
         options: {
@@ -203,46 +112,20 @@ function initializeChart() {
     });
 }
 
-function addLogEntry(message) {
-    const logContainer = document.getElementById('trainingLog');
-    const timestamp = new Date().toLocaleString();
-    const logEntry = document.createElement('div');
-    logEntry.className = 'log-entry';
-    logEntry.innerHTML = `<span class="log-timestamp">[${timestamp}]</span> ${message}`;
-    logContainer.appendChild(logEntry);
-    logContainer.scrollTop = logContainer.scrollHeight;
-}
-
 function downloadModel() {
-    addLogEntry('Preparing model download...');
-    // Trigger server-side download if a completed model exists
-    fetch('/api/training_status')
-        .then(r => r.json())
-        .then(s => {
-            if (s.status === 'completed' && s.model_available) {
-                addLogEntry('Model ready. Download starting...');
-                window.location.href = '/api/download_model';
-            } else {
-                addLogEntry('No trained model available yet. Complete training to enable download.');
-            }
-        })
-        .catch(() => {
-            // Fallback attempt
-            window.location.href = '/api/download_model';
-        });
+    addLogEntry('Requesting the configured model checkpoint.');
+    window.location.href = '/api/download_model';
 }
 
-// Initialize on page load
 document.addEventListener('DOMContentLoaded', function () {
     initializeChart();
-    document.getElementById('trainingStatus').className = 'status-indicator status-idle';
-    document.getElementById('statusText').textContent = 'Idle';
-
-    // Wire up buttons by IDs present in template
-    const startBtn = document.getElementById('startTraining');
-    const stopBtn = document.getElementById('stopTraining');
-    const pauseBtn = document.getElementById('pauseTraining');
-    if (startBtn) startBtn.addEventListener('click', startTraining);
-    if (stopBtn) stopBtn.addEventListener('click', stopTraining);
-    if (pauseBtn) pauseBtn.addEventListener('click', pauseTraining);
+    updateTrainingStatus();
+    addLogEntry('Loading the latest offline training status...');
+    const start = document.getElementById('startTraining');
+    const stop = document.getElementById('stopTraining');
+    const pause = document.getElementById('pauseTraining');
+    if (start) start.addEventListener('click', startTraining);
+    if (stop) stop.addEventListener('click', stopTraining);
+    if (pause) pause.addEventListener('click', pauseTraining);
+    window.setInterval(updateTrainingStatus, 3000);
 });

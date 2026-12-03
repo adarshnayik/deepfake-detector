@@ -25,19 +25,19 @@ class DeepfakeChatbot {
                 "Welcome! I can assist you with questions about our AI deepfake detection system."
             ],
             deepfake: [
-                "Deepfakes are AI-generated synthetic media where a person appears to say or do things they never did. Our system can detect them with 92.7% accuracy!",
-                "Our AI model analyzes facial features, lighting inconsistencies, and temporal artifacts to identify deepfakes. Would you like to try uploading an image?",
-                "Deepfake detection is crucial for media authenticity. Our system uses advanced CNN architecture to identify manipulated content."
+                "Deepfakes are synthetic or manipulated media. This project's experimental image model scored 94.36% on one held-out dataset but only 53.7% on a small project gallery check, so it is not production validated.",
+                "The experimental classifier is available for research evaluation only. Would you like to review the reported metrics and limitations?",
+                "The current checkpoint is research-only and disabled by default."
             ],
             accuracy: [
-                "Our current model achieves 92.7% accuracy with 94.2% precision and 91.3% recall on our test dataset.",
-                "We've trained our model on over 50,000 samples and continuously improve it with web-scraped data.",
-                "The system provides confidence scores and detailed analysis for each detection."
+                "The experimental EfficientNet-B0 scored 94.36% accuracy on 21,316 held-out images. It scored only 53.7% on the 41-image project gallery spot-check; this indicates poor domain transfer, so it is not production validated.",
+                "The 94.36% result is from a single epoch and one dataset. It should not be interpreted as universal accuracy or a guarantee for arbitrary uploads.",
+                "The model is disabled by default in the web app; its checkpoint is local and not included in the deployment."
             ],
             howto: [
-                "To use our detector: 1) Go to the Home page, 2) Upload an image (PNG, JPG, JPEG), 3) Click 'Analyze Image', 4) View the results with confidence score!",
-                "You can also use our API for batch processing or integrate it into your applications. Check out the API documentation!",
-                "For real-time detection, visit our Real-time page where you can use your camera for live analysis."
+                "The hosted demo does not currently have a validated model enabled for uploads. The experimental local checkpoint requires explicit opt-in.",
+                "The metrics page reports the experimental held-out benchmark; it is not a guarantee on arbitrary images.",
+                "The real-time webcam page is not backed by a validated production inference service."
             ],
             api: [
                 "Our API is available at /api/detect. You can send POST requests with image files and get JSON responses with detection results.",
@@ -464,10 +464,14 @@ class DeepfakeChatbot {
         const input = document.getElementById('chatbot-input');
         const quickActions = document.querySelectorAll('.quick-action');
 
+        if (!toggle || !close || !send || !input) {
+            return;
+        }
+
         toggle.addEventListener('click', () => this.toggleChatbot());
         close.addEventListener('click', () => this.closeChatbot());
         send.addEventListener('click', () => this.sendMessage());
-        
+
         input.addEventListener('keypress', (e) => {
             if (e.key === 'Enter') {
                 this.sendMessage();
@@ -483,20 +487,30 @@ class DeepfakeChatbot {
     }
 
     toggleChatbot() {
-        const window = document.getElementById('chatbot-window');
+        const chatbotWindow = document.getElementById('chatbot-window');
+        const chatbotInput = document.getElementById('chatbot-input');
+        if (!chatbotWindow) {
+            return;
+        }
+
         this.isOpen = !this.isOpen;
-        
+
         if (this.isOpen) {
-            window.classList.add('open');
-            document.getElementById('chatbot-input').focus();
+            chatbotWindow.classList.add('open');
+            if (chatbotInput) {
+                chatbotInput.focus();
+            }
         } else {
-            window.classList.remove('open');
+            chatbotWindow.classList.remove('open');
         }
     }
 
     closeChatbot() {
-        const window = document.getElementById('chatbot-window');
-        window.classList.remove('open');
+        const chatbotWindow = document.getElementById('chatbot-window');
+        if (!chatbotWindow) {
+            return;
+        }
+        chatbotWindow.classList.remove('open');
         this.isOpen = false;
     }
 
