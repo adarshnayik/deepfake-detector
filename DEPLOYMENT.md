@@ -10,6 +10,43 @@ Before deploying, ensure you have:
 - ✅ Git installed on your computer
 - ✅ Your code pushed to GitHub
 
+## 🧠 Optional: PyTorch Inference API for Vercel
+
+Vercel does not package the local checkpoint or PyTorch runtime. To enable predictions on a Vercel-hosted app, deploy the separate `inference_service/` container to Railway and configure Vercel to call it. The training dataset is not needed for inference and must not be copied into the Git repository; this project’s cached dataset is 2.68 GB and its redistribution terms have not been verified.
+
+The model is experimental: its held-out dataset score was 94.36%, but it classified only 22 of 41 project gallery images correctly (53.7%). Do not use it for consequential decisions.
+
+### Deploy the inference service
+
+1. Create a Railway service from this repository and set its root directory to `inference_service`.
+2. Attach a persistent volume mounted at `/data`.
+3. Configure these Railway variables:
+   - `MODEL_PATH=/data/best_model.pt`
+   - `INFERENCE_API_TOKEN` to a strong random secret
+   - `MODEL_UPLOAD_TOKEN` to a different strong random secret
+4. Deploy. The `/health` endpoint should return `awaiting_model` until the checkpoint is uploaded.
+5. From PowerShell in the project directory, provision the checkpoint over HTTPS:
+
+   ```powershell
+   $env:MODEL_UPLOAD_TOKEN = "<the Railway MODEL_UPLOAD_TOKEN>"
+   curl.exe -X POST `
+     -H "Authorization: Bearer $env:MODEL_UPLOAD_TOKEN" `
+     -F "model=@training_runs/deepfake_20261203_220815/best_model.pt" `
+     "https://<your-Railway-domain>/admin/model"
+   ```
+
+   Confirm `/health` returns `"model_loaded": true`, then remove `MODEL_UPLOAD_TOKEN` from Railway and redeploy to disable the checkpoint-upload endpoint.
+
+### Connect Vercel
+
+Set these Vercel environment variables and redeploy:
+
+- `DEEPFAKE_INFERENCE_API_URL=https://<your-Railway-domain>`
+- `DEEPFAKE_INFERENCE_API_TOKEN` to the same value as Railway's `INFERENCE_API_TOKEN`
+- `DEEPFAKE_ENABLE_EXPERIMENTAL_MODEL=1`
+
+Uploaded images are forwarded by the Vercel server to the Railway inference service over HTTPS for prediction. The inference service does not save uploaded images.
+
 ## 🌐 Deploy to Vercel (Recommended)
 
 ### Method 1: Deploy via Vercel Dashboard (Easiest)

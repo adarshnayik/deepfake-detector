@@ -14,7 +14,7 @@ Live Model - https://deepfake-detector-ai.vercel.app/
 
 ## 🌟 Key Features
 
-> **Model status (experimental):** The local app selects the newest completed EfficientNet-B0 training run automatically; set `DEEPFAKE_MODEL_PATH` to override it. Dataset test accuracy does not establish accuracy on photos from a specific device or camera. The previously evaluated checkpoint scored 94.36% on its 21,316-image held-out test split, but only 22/41 (53.7%) on the project's gallery spot-check, so it is not production validated. Local checkpoints are not committed or deployed to Vercel. See [training/experiment_report.json](training/experiment_report.json).
+> **Model status (experimental):** The local app selects the newest completed EfficientNet-B0 training run automatically; set `DEEPFAKE_MODEL_PATH` to override it. Dataset test accuracy does not establish accuracy on photos from a specific device or camera. The checkpoint scored 94.36% on its 21,316-image held-out test split, but only 22/41 (53.7%) on the project's gallery spot-check, so it is not production validated. Checkpoints and training datasets are not committed. Vercel can use the separate PyTorch inference API described in [DEPLOYMENT.md](DEPLOYMENT.md), once that service and its secrets are configured.
 
 ### 🎯 **Core Detection**
 - **Experimental Model**: The latest completed offline-trained EfficientNet-B0 checkpoint, when available
@@ -323,7 +323,7 @@ Contributions are welcome! Please follow these steps:
 
 ## Experimental local model inference
 
-The trained checkpoint is stored locally in the ignored `training_runs/` directory and is not uploaded to GitHub. Install the packages from `training/requirements.txt`, then set `DEEPFAKE_ENABLE_EXPERIMENTAL_MODEL=1` and `DEEPFAKE_MODEL_PATH` to the checkpoint path before starting Flask. The model remains opt-in because its in-project gallery spot-check was only 53.7%. Hosted Vercel deployments do not include the checkpoint or PyTorch dependencies and will return an unavailable-model response instead of random predictions.
+The trained checkpoint is stored locally in the ignored `training_runs/` directory and is not uploaded to GitHub. Install the packages from `training/requirements.txt`, then set `DEEPFAKE_ENABLE_EXPERIMENTAL_MODEL=1` and `DEEPFAKE_MODEL_PATH` to the checkpoint path before starting Flask. For Vercel, configure the separate PyTorch inference API as described in [DEPLOYMENT.md](DEPLOYMENT.md); without that service, hosted predictions remain unavailable rather than randomized. The model remains experimental because its in-project gallery spot-check was only 53.7%.
 
 The contact form posts to FormSubmit at `adarshnayik2@gmail.com`; the mailbox owner must complete the service's first-use confirmation before submissions can be delivered. No email credentials are stored in this repository.
 

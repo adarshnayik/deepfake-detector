@@ -2,10 +2,14 @@ from flask import Flask, render_template, request, jsonify, send_from_directory
 import os
 import json
 import time
+import math
+import requests
 from datetime import datetime
 import base64
 import io
 from pathlib import Path
+import tempfile
+from urllib.parse import urlparse
 
 # Try to import dependencies with granular fallbacks
 HAS_TF = False
@@ -45,11 +49,9 @@ except Exception:
     print("PIL not available - some features will use fallbacks")
 
 app = Flask(__name__, static_folder='../static', template_folder='../templates')
-# Store temporary uploads inside the project so this works on Windows as well as
-# in server environments where the root-level /tmp folder is not writable.
-app.config['UPLOAD_FOLDER'] = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), '..', 'uploads')
-)
+project_upload_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'uploads'))
+default_upload_dir = tempfile.gettempdir() if os.environ.get('VERCEL') else project_upload_dir
+app.config['UPLOAD_FOLDER'] = os.environ.get('UPLOAD_FOLDER', default_upload_dir)
 app.config['MAX_CONTENT_LENGTH'] = 10 * 1024 * 1024  # 10MB max file size
 
 # Ensure uploads directory exists
@@ -85,13 +87,29 @@ def latest_completed_model_path():
 
 
 model_path = os.environ.get('DEEPFAKE_MODEL_PATH') or latest_completed_model_path()
+inference_api_url = os.environ.get('DEEPFAKE_INFERENCE_API_URL', '').rstrip('/')
+inference_api_token = os.environ.get('DEEPFAKE_INFERENCE_API_TOKEN', '')
+parsed_inference_api_url = urlparse(inference_api_url)
+inference_api_url_is_secure = (
+    parsed_inference_api_url.scheme == 'https'
+    or (
+        parsed_inference_api_url.scheme == 'http'
+        and parsed_inference_api_url.hostname in {'localhost', '127.0.0.1', '::1'}
+    )
+)
+remote_inference_configured = bool(
+    inference_api_url and inference_api_token and inference_api_url_is_secure
+)
+if inference_api_url and not remote_inference_configured:
+    print("Remote inference requires a token and HTTPS (HTTP is allowed only for localhost)")
+
 default_report_path = Path(model_path).parent / 'final_metrics.json'
 if not default_report_path.is_file():
     default_report_path = PROJECT_ROOT / 'training' / 'experiment_report.json'
 report_path = os.environ.get('DEEPFAKE_EVALUATION_REPORT', str(default_report_path))
 env_flag = os.environ.get('DEEPFAKE_ENABLE_EXPERIMENTAL_MODEL')
 if env_flag is None:
-    experimental_inference_enabled = os.path.isfile(model_path)
+    experimental_inference_enabled = os.path.isfile(model_path) or remote_inference_configured
 else:
     experimental_inference_enabled = env_flag == '1'
 
@@ -189,8 +207,21 @@ elif HAS_TORCH and os.path.isfile(model_path):
         'model_status': 'experimental_disabled',
         'version': 'Experimental EfficientNet-B0 (disabled)',
     })
+elif remote_inference_configured and experimental_inference_enabled:
+    model_metrics.update({
+        'version': 'Remote Experimental EfficientNet-B0',
+        'model_status': 'remote_configured',
+    })
+elif inference_api_url and not remote_inference_configured:
+    model_metrics.update({
+        'version': 'Remote inference misconfigured',
+        'model_status': 'remote_misconfigured',
+    })
 
-if not os.path.isfile(model_path) or not experimental_inference_enabled:
+if (
+    (not os.path.isfile(model_path) and not remote_inference_configured)
+    or not experimental_inference_enabled
+):
     model_metrics.update({
         'accuracy': None,
         'precision': None,
@@ -203,7 +234,11 @@ if not os.path.isfile(model_path) or not experimental_inference_enabled:
 def upload_file():
     """Handle file upload and prediction requests."""
     if request.method == 'POST':
-        if model is None and torch_model is None:
+        if (
+            model is None
+            and torch_model is None
+            and not (remote_inference_configured and experimental_inference_enabled)
+        ):
             return render_template(
                 'index.html',
                 error='No trained model is available on this deployment. Image predictions are disabled rather than randomized.',
@@ -221,11 +256,7 @@ def upload_file():
                 # Save uploaded file with secure filename
                 import werkzeug.utils
                 secure_filename = werkzeug.utils.secure_filename(file.filename)
-                # Resolve this path at request time. This avoids relying on a
-                # server-level temporary directory that may be read-only.
-                upload_dir = os.path.abspath(
-                    os.path.join(os.path.dirname(__file__), '..', 'uploads')
-                )
+                upload_dir = app.config['UPLOAD_FOLDER']
                 os.makedirs(upload_dir, exist_ok=True)
                 filename = os.path.join(upload_dir, secure_filename)
                 file.save(filename)
@@ -236,8 +267,9 @@ def upload_file():
                 processing_time = round(time.time() - start_time, 3)
                 analysis_results['processing_time'] = processing_time
                 
-                # Add to history
-                prediction, prediction_percentage = predict_image(filename)
+                # Add the already-computed model prediction to process-local history.
+                prediction = 1.0 if analysis_results['prediction'] == 'Fake' else 0.0
+                prediction_percentage = analysis_results['prediction_percentage']
                 is_edited, editing_percentage = detect_image_editing(filename)
                 add_to_history({
                     'id': f"analysis_{int(time.time())}",
@@ -422,6 +454,31 @@ def predict_image(file_path):
             with torch.inference_mode():
                 probabilities = torch_model(input_tensor).softmax(dim=1)[0]
             fake_probability = float(probabilities[0].item())
+            prediction_percentage = max(fake_probability, 1 - fake_probability) * 100
+        elif remote_inference_configured and experimental_inference_enabled:
+            headers = {'Authorization': f'Bearer {inference_api_token}'}
+            try:
+                with open(file_path, 'rb') as image_file:
+                    response = requests.post(
+                        f'{inference_api_url}/predict',
+                        headers=headers,
+                        files={'file': (Path(file_path).name, image_file)},
+                        timeout=(5, 45),
+                    )
+                response.raise_for_status()
+            except requests.HTTPError as exc:
+                raise RuntimeError(
+                    f"Remote inference API returned HTTP {response.status_code}"
+                ) from exc
+            except requests.RequestException as exc:
+                raise RuntimeError("Could not reach the remote inference API") from exc
+
+            try:
+                fake_probability = float(response.json()['fake_probability'])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise RuntimeError("Remote inference API returned an invalid response") from exc
+            if not math.isfinite(fake_probability) or not 0 <= fake_probability <= 1:
+                raise RuntimeError("Remote inference API returned an invalid fake probability")
             prediction_percentage = max(fake_probability, 1 - fake_probability) * 100
         else:
             raise RuntimeError('No trained inference model is loaded')
